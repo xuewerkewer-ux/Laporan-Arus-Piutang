@@ -51,6 +51,13 @@ td select:focus{outline:none;border-color:var(--accent);background:var(--bg)}
 .yr{display:flex;gap:8px;align-items:center;margin:0 0 16px;flex-wrap:wrap}.yr select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
 .modal textarea{width:100%;font:12px/1.4 ui-monospace,monospace;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:12px 0}
 .sumc{margin-bottom:16px}.sumc .st{font-weight:600;margin-bottom:10px}.sumc .sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.sumc span{display:block;color:var(--muted);font-size:.8rem}.sumc b{font-size:1.05rem}
+.badge{display:inline-block;font-size:.72rem;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid;margin-left:6px;vertical-align:middle}
+.badge.ok{color:#146c2e;border-color:#146c2e}.badge.no{color:#9a4a00;border-color:#9a4a00}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .badge.ok{color:#6dd58c}:root:not([data-theme="light"]) .badge.no{color:#ffb066}}
+:root[data-theme="dark"] .badge.ok{color:#6dd58c}:root[data-theme="dark"] .badge.no{color:#ffb066}
+.sq{width:100%;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 14px}
+.tools{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}.tools .sq{margin:0}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip.on{background:var(--accent);color:var(--accent-t);border-color:var(--accent)}
 .pr-only{display:none}
 @media print{
 :root:root:root{color-scheme:light;--bg:#fff;--card:#fff;--text:#000;--muted:#333;--line:#888;--soft:#eee;padding:0}
@@ -101,20 +108,46 @@ function blank(r){return !r.item&&!r.nama&&!r.qty&&!r.harga;}
 function newRow(){return {tgl:today(),qty:"",item:"",nama:"",harga:""};}
 function total(e){var q=0,t=0;e.rows.forEach(function(r){var a=+r.qty||0;q+=a;t+=a*(+r.harga||0);});return {q:q,t:t};}
 function kasSum(e){var m=0,k=0;(e.kas||[]).forEach(function(r){var n=+r.nominal||0;if(r.jenis==="keluar")k+=n;else m+=n;});return {m:m,k:k};}
-function sisa(e){var k=kasSum(e);return total(e).t+k.k-k.m;}
+function sisa(e){var k=kasSum(e);return opening(e)+total(e).t+k.k-k.m;}
+function sisaTxt(s){return s>0?"Sisa Hutang "+rp.format(s):s<0?"Sisa Saldo Penghutang "+rp.format(-s):"Impas "+rp.format(0);}
+function hsTxt(a){return "Sisa hutang "+rp.format(a.hs)+(a.sp>0?" &middot; Saldo penghutang "+rp.format(a.sp):"");}
+function catOf(e){var ks=Object.keys(CATS);for(var i=0;i<ks.length;i++){if(db[ks[i]].indexOf(e)>=0)return ks[i];}return null;}
+function prevOf(e){var c=catOf(e);if(!c)return null;var nm=e.name.trim().toLowerCase(),best=null;db[c].forEach(function(x){if(x!==e&&x.year<e.year&&x.name.trim().toLowerCase()===nm&&(!best||x.year>best.year))best=x;});return best;}
+function opening(e){var p=prevOf(e);if(!p)return 0;var s=sisa(p);if(p.lunas&&s>0)return 0;return s;}
+function srcText(e){var t=[e.name];e.rows.forEach(function(r){t.push(r.item,r.nama);});(e.kas||[]).forEach(function(r){t.push(r.ket);});return t.join(" ").toLowerCase();}
+function carryList(cat){var have={},best={};db[cat].forEach(function(x){var k=x.name.trim().toLowerCase();if(x.year===selYear)have[k]=1;else if(x.year<selYear&&(!best[k]||x.year>best[k].year))best[k]=x;});return Object.keys(best).filter(function(k){if(have[k])return false;var sv=sisa(best[k]);return sv<0||(sv>0&&!best[k].lunas);}).map(function(k){return best[k];});}
+function gsearch(q){
+  q=q.toLowerCase().trim();var gr=document.getElementById("gr"),hb=document.getElementById("hb");
+  if(!q){gr.style.display="none";hb.style.display="";return;}
+  var out=[];
+  Object.keys(CATS).forEach(function(k){db[k].forEach(function(e,i){
+    var why="";
+    if(e.name.toLowerCase().indexOf(q)>=0)why="Nama";
+    else{
+      for(var j=0;j<e.rows.length&&!why;j++){var r=e.rows[j];if((r.nama||"").toLowerCase().indexOf(q)>=0)why="Pengambil: "+r.nama;else if((r.item||"").toLowerCase().indexOf(q)>=0)why="Barang: "+r.item;}
+      for(var j2=0;j2<(e.kas||[]).length&&!why;j2++){if((e.kas[j2].ket||"").toLowerCase().indexOf(q)>=0)why="Keterangan: "+e.kas[j2].ket;}
+    }
+    if(why)out.push({k:k,i:i,e:e,why:why});
+  });});
+  out.sort(function(a,b){return b.e.year-a.e.year;});
+  gr.innerHTML=out.length?'<div class="list">'+out.map(function(o,n){return '<div class="item"><div class="nm" data-n="'+n+'">'+esc(o.e.name)+' <span class="badge '+(o.e.lunas?'ok':'no')+'">'+(o.e.lunas?'Lunas':'Belum Lunas')+'</span><div style="color:var(--muted);font-size:.8rem;font-weight:400">'+esc(CATS[o.k].label)+' &middot; '+o.e.year+' &middot; '+esc(o.why)+'</div></div><div class="tot">'+sisaTxt(sisa(o.e))+'</div></div>';}).join('')+'</div>':'<div class="card empty">Tidak ada hasil.</div>';
+  gr.style.display="";hb.style.display="none";
+  gr.querySelectorAll(".nm").forEach(function(n){n.onclick=function(){var o=out[+n.dataset.n];selYear=o.e.year;ledger(o.k,o.i);};});
+}
 function kblank(r){return !r.ket&&!r.nominal;}
 function newKas(){return {tgl:today(),jenis:"masuk",ket:"",nominal:""};}
-function agg(arr){var o=0,m=0,k=0;arr.forEach(function(e){o+=total(e).t;var s=kasSum(e);m+=s.m;k+=s.k;});return {o:o,m:m,k:k,s:o+k-m};}
+function agg(arr){var a=0,o=0,m=0,k=0,hs=0,sp=0;arr.forEach(function(e){a+=opening(e);o+=total(e).t;var s=kasSum(e);m+=s.m;k+=s.k;var sv=sisa(e);if(sv>0)hs+=sv;else if(sv<0)sp-=sv;});return {a:a,o:o,m:m,k:k,hs:hs,sp:sp};}
 function allYear(){var r=[];Object.keys(CATS).forEach(function(k){r=r.concat(db[k].filter(inYear));});return r;}
-function sumCard(title,a){return '<div class="card sumc"><div class="st">'+esc(title)+'</div><div class="sg"><div><span>Omset (total barang)</span><b>'+rp.format(a.o)+'</b></div><div><span>Arus Masuk</span><b>'+rp.format(a.m)+'</b></div><div><span>Arus Keluar</span><b>'+rp.format(a.k)+'</b></div><div><span>Saldo (Sisa Hutang)</span><b>'+rp.format(a.s)+'</b></div></div></div>';}
+function sumCard(title,a){return '<div class="card sumc"><div class="st">'+esc(title)+'</div><div class="sg"><div><span>Saldo Awal (sisa tahun lalu)</span><b>'+rp.format(a.a)+'</b></div><div><span>Omset (total barang)</span><b>'+rp.format(a.o)+'</b></div><div><span>Arus Masuk</span><b>'+rp.format(a.m)+'</b></div><div><span>Arus Keluar</span><b>'+rp.format(a.k)+'</b></div><div><span>Total Sisa Hutang</span><b>'+rp.format(a.hs)+'</b></div><div><span>Total Saldo Penghutang</span><b>'+rp.format(a.sp)+'</b></div></div></div>';}
 
 function home(){
-  var h='<h1>Laporan Hutang</h1><p class="sub">Pilih tahun dan kelompok untuk membuka buku hutang.</p><div class="yr"><label for="ys">Tahun</label><select id="ys">'+years().map(function(y){return '<option value="'+y+'"'+(y===selYear?' selected':'')+'>'+y+'</option>';}).join('')+'</select><button id="ya">+ Tahun</button></div>'+sumCard("Total Keseluruhan "+selYear,agg(allYear()))+'<div class="grid">';
+  var h='<h1>Laporan Hutang</h1><p class="sub">Pilih tahun dan kelompok untuk membuka buku hutang.</p><div class="yr"><label for="ys">Tahun</label><select id="ys">'+years().map(function(y){return '<option value="'+y+'"'+(y===selYear?' selected':'')+'>'+y+'</option>';}).join('')+'</select><button id="ya">+ Tahun</button></div><input id="gq" class="sq" type="search" placeholder="Cari nama, pengambil, atau barang (semua tahun)"><div id="gr" style="display:none"></div><div id="hb">'+sumCard("Total Keseluruhan "+selYear,agg(allYear()))+'<div class="grid">';
   Object.keys(CATS).forEach(function(k){
-    h+='<button class="card opt" data-cat="'+k+'"><div class="n">'+CATS[k].label+'</div><div class="c">'+db[k].filter(inYear).length+' tercatat &middot; Saldo '+rp.format(agg(db[k].filter(inYear)).s)+'</div></button>';
+    h+='<button class="card opt" data-cat="'+k+'"><div class="n">'+CATS[k].label+'</div><div class="c">'+db[k].filter(inYear).length+' tercatat &middot; '+hsTxt(agg(db[k].filter(inYear)))+'</div></button>';
   });
-  app.innerHTML=h+'</div><div style="margin-top:20px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="adc">+ Tambah Daftar Penghutang</button><button id="bkp">Cadangan Data</button></div>';
+  app.innerHTML=h+'</div><div style="margin-top:20px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="adc">+ Tambah Daftar Penghutang</button><button id="bkp">Cadangan Data</button></div></div>';
   document.getElementById("bkp").onclick=backupBox;
+  document.getElementById("gq").oninput=function(){gsearch(this.value);};
   document.getElementById("adc").onclick=function(){ask("Nama daftar baru","Contoh: Toko, Puskesmas, Perorangan",function(v){v=clean(v);if(!v){home();return;}var key="c"+Date.now();db.cats.push({key:key,label:v});CATS[key]={label:v,one:v.toLowerCase()};db[key]=[];save();list(key);});};
   document.getElementById("ys").onchange=function(){selYear=+this.value;home();};
   document.getElementById("ya").onclick=function(){addYear("Tahun berapa yang ingin ditambahkan?");};
@@ -124,9 +157,11 @@ function home(){
 function list(cat){
   var c=CATS[cat],h='<button class="back" id="bk">&larr; Kembali</button><div class="bar"><h2>'+c.label+' '+selYear+'</h2><span style="display:flex;gap:8px;flex-wrap:wrap">'+(BASE[cat]?'':'<button id="rc">Ubah nama daftar</button><button class="del" id="dc">Hapus daftar</button>')+'<button class="pri" id="add">+ Tambahkan</button></span></div>';
   h+=sumCard("Total "+c.label+" "+selYear,agg(db[cat].filter(inYear)));
+  var inY=db[cat].filter(inYear),nl=inY.filter(function(x){return x.lunas;}).length,cl=carryList(cat);
+  if(inY.length||cl.length){h+='<div class="tools">'+(inY.length?'<input id="lq" class="sq" type="search" placeholder="Cari nama, pengambil, atau barang"><div class="chips"><button class="chip on" data-f="all">Semua</button><button class="chip" data-f="b">Belum Lunas ('+(inY.length-nl)+')</button><button class="chip" data-f="l">Lunas ('+nl+')</button></div>':'')+(cl.length?'<div><button id="cr">Bawa sisa tahun lalu ('+cl.length+')</button></div>':'')+'</div><div class="empty" id="nf" style="display:none">Tidak ada yang cocok.</div>';}
   if(!db[cat].some(inYear))h+='<div class="card empty">Belum ada '+c.one+' di tahun '+selYear+'. Tekan Tambahkan untuk memulai.</div>';
   else{h+='<div class="list">';db[cat].forEach(function(e,i){if(e.year!==selYear)return;
-    h+='<div class="item"><div class="nm" data-i="'+i+'">'+esc(e.name)+'</div><div class="tot">Sisa '+rp.format(sisa(e))+'</div><button data-r="'+i+'">Ubah</button><button class="del" data-d="'+i+'">Hapus</button></div>';
+    h+='<div class="item" data-st="'+(e.lunas?'l':'b')+'" data-s="'+esc(srcText(e))+'"><div class="nm" data-i="'+i+'">'+esc(e.name)+' <span class="badge '+(e.lunas?'ok':'no')+'">'+(e.lunas?'Lunas':'Belum Lunas')+'</span></div><div class="tot">'+sisaTxt(sisa(e))+'</div><button data-r="'+i+'">Ubah</button><button class="del" data-d="'+i+'">Hapus</button></div>';
   });h+='</div>';}
   app.innerHTML=h;
   document.getElementById("bk").onclick=home;
@@ -136,6 +171,11 @@ function list(cat){
     });
   };
   app.querySelectorAll(".nm").forEach(function(n){n.onclick=function(){ledger(cat,+n.dataset.i);};});
+  var lq=document.getElementById("lq"),fl="all";
+  function applyF(){var q=lq.value.toLowerCase().trim(),sh=0;app.querySelectorAll(".item").forEach(function(it){var ok=(fl==="all"||it.dataset.st===fl)&&(!q||it.dataset.s.indexOf(q)>=0);it.style.display=ok?"":"none";if(ok)sh++;});document.getElementById("nf").style.display=sh?"none":"";}
+  if(lq){lq.oninput=applyF;app.querySelectorAll(".chip").forEach(function(b){b.onclick=function(){fl=b.dataset.f;app.querySelectorAll(".chip").forEach(function(x){x.classList.toggle("on",x===b);});applyF();};});}
+  var cr=document.getElementById("cr");
+  if(cr)cr.onclick=function(){var l=carryList(cat);confirmBox("Bawa "+l.length+" "+c.one+" yang masih punya sisa hutang atau saldo ke tahun "+selYear+"? Sisa hutang atau saldonya otomatis menjadi saldo awal.",function(){l.forEach(function(x){db[cat].push({id:Date.now()+Math.random(),year:selYear,name:x.name,rows:[newRow()],kas:[newKas()]});});save();list(cat);},"Ya, bawa");};
   app.querySelectorAll("[data-r]").forEach(function(b){b.onclick=function(){var i=+b.dataset.r;ask("Ubah nama "+c.one,"Nama "+c.one,function(v){db[cat][i].name=v;save();list(cat);},db[cat][i].name);};});
   if(!BASE[cat]){
     document.getElementById("rc").onclick=function(){ask("Ubah nama daftar","Nama daftar",function(v){v=clean(v);if(!v){list(cat);return;}var cc=db.cats.filter(function(x){return x.key===cat;})[0];cc.label=v;CATS[cat]={label:v,one:v.toLowerCase()};save();list(cat);},c.label);};
@@ -192,13 +232,16 @@ function ledger(cat,idx){
   if(!e.rows.length||!blank(e.rows[e.rows.length-1]))e.rows.push(newRow());
   if(!e.kas)e.kas=[];
   if(!e.kas.length||!kblank(e.kas[e.kas.length-1]))e.kas.push(newKas());
-  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+'</div></div><button id="rn">Ubah nama</button></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div>'+
+  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+' <span class="badge" id="sb"></span></div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button id="st"></button><button id="rn">Ubah nama</button></span></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div>'+
   '<div class="wrap"><table><thead><tr><th>No</th><th>Tanggal Pengambilan</th><th>Jumlah</th><th>Nama Barang</th><th>Nama Pengambil</th><th>Harga Satuan (Rp)</th><th>Subtotal</th><th></th></tr></thead><tbody id="tb"></tbody>'+
   '<tfoot><tr><td colspan="2">JUMLAH</td><td id="fq"></td><td colspan="3" style="text-align:right">Total Hutang</td><td id="ft" style="text-align:right"></td><td></td></tr></tfoot></table></div>'+
   '<h2 style="margin:24px 0 4px">Saldo Masuk dan Keluar</h2><p class="sub" style="margin:0 0 10px">Masuk (pembayaran) memotong hutang. Keluar (uang keluar) menambah hutang.</p><div class="wrap"><table style="min-width:600px"><thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Nominal (Rp)</th><th></th></tr></thead><tbody id="kb"></tbody><tfoot><tr><td colspan="4">Total Saldo Masuk</td><td id="km" style="text-align:right"></td><td></td></tr><tr><td colspan="4">Total Saldo Keluar</td><td id="kk" style="text-align:right"></td><td></td></tr></tfoot></table></div><div class="card sum" id="sm"></div>';
   document.getElementById("bk").onclick=function(){list(cat);};
   var pb=document.createElement("button");pb.className="pri";pb.textContent="Cetak / Simpan PDF";pb.onclick=function(){window.print();};document.querySelector(".bar").appendChild(pb);
   document.getElementById("rn").onclick=function(){ask("Ubah nama "+c.one,"Nama "+c.one,function(v){e.name=v;save();ledger(cat,idx);},e.name);};
+  function setStatus(){var l=!!e.lunas,sb=document.getElementById("sb");sb.textContent=l?"Lunas":"Belum Lunas";sb.className="badge "+(l?"ok":"no");document.getElementById("st").textContent=l?"Tandai Belum Lunas":"Tandai Lunas";}
+  document.getElementById("st").onclick=function(){e.lunas=!e.lunas;save();setStatus();};
+  setStatus();
   var tb=document.getElementById("tb");
   function sums(){
     var t=total(e);document.getElementById("fq").textContent=t.q;document.getElementById("ft").textContent=rp.format(t.t);summary();
@@ -227,7 +270,8 @@ function ledger(cat,idx){
     var k=kasSum(e),t=total(e).t;
     document.getElementById("km").textContent=rp.format(k.m);
     document.getElementById("kk").textContent=rp.format(k.k);
-    document.getElementById("sm").innerHTML='<div class="r"><span>Total hutang barang</span><span>'+rp.format(t)+'</span></div><div class="r"><span>+ Saldo keluar</span><span>'+rp.format(k.k)+'</span></div><div class="r"><span>&minus; Saldo masuk</span><span>'+rp.format(k.m)+'</span></div><div class="r t"><span>Sisa Hutang</span><span>'+rp.format(t+k.k-k.m)+'</span></div>';
+    var op=opening(e),pv=prevOf(e),sv=op+t+k.k-k.m;
+    document.getElementById("sm").innerHTML='<div class="r"><span>'+(op<0?'&minus; Saldo awal penghutang'+(pv?' (dari '+pv.year+')':''):'Saldo awal'+(pv?' (sisa '+pv.year+')':''))+'</span><span>'+rp.format(Math.abs(op))+'</span></div><div class="r"><span>Total hutang barang</span><span>'+rp.format(t)+'</span></div><div class="r"><span>+ Saldo keluar</span><span>'+rp.format(k.k)+'</span></div><div class="r"><span>&minus; Saldo masuk</span><span>'+rp.format(k.m)+'</span></div><div class="r t"><span>'+(sv>0?'Sisa Hutang':sv<0?'Sisa Saldo Penghutang':'Impas')+'</span><span>'+rp.format(Math.abs(sv))+'</span></div>';
   }
   function knumbers(){var n=kb.children.length;Array.prototype.forEach.call(kb.children,function(tr,i){tr.querySelector(".no").textContent=i+1;tr.classList.toggle("nb",i===n-1&&kblank(e.kas[i]));});}
   function addKas(r){
