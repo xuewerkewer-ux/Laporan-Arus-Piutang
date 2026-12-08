@@ -56,7 +56,7 @@ td select:focus{outline:none;border-color:var(--accent);background:var(--bg)}
 :root:root:root{color-scheme:light;--bg:#fff;--card:#fff;--text:#000;--muted:#333;--line:#888;--soft:#eee;padding:0}
 body{background:#fff;color:#000;font-size:12pt}
 #app{max-width:none;padding:0}
-.back,.del,.modal,th:last-child,td.x,tfoot td:last-child,tr.nb{display:none!important}
+.back,.del,.modal,.bar button,th:last-child,td.x,tfoot td:last-child,tr.nb{display:none!important}
 .pr-only{display:block;color:#333;margin:2px 0 12px;font-size:10pt}
 .wrap{overflow:visible;border:0;border-radius:0}
 table{min-width:0;width:100%}
@@ -78,8 +78,15 @@ thead{display:table-header-group}
 <script>
 var CATS={sekolah:{label:"Sekolah",one:"sekolah"},desa:{label:"Desa",one:"desa"},kecamatan:{label:"Kecamatan",one:"kecamatan"}};
 var KEY="laporanHutangV1";
-var db={sekolah:[],desa:[],kecamatan:[],extra:[]};
+var db={sekolah:[],desa:[],kecamatan:[],extra:[],cats:[]};
 try{var raw=localStorage.getItem(KEY);if(raw){var p=JSON.parse(raw);for(var k in db){if(Array.isArray(p[k]))db[k]=p[k];}}}catch(e){}
+var BASE={sekolah:1,desa:1,kecamatan:1};
+function clean(s){return String(s).replace(/[<>&"]/g,"").trim();}
+function regCats(src){
+  db.cats=(src&&Array.isArray(src.cats))?src.cats.filter(function(c){return c&&c.key&&c.label;}):[];
+  db.cats.forEach(function(c){CATS[c.key]={label:c.label,one:c.label.toLowerCase()};db[c.key]=(src&&Array.isArray(src[c.key]))?src[c.key]:[];});
+}
+regCats(typeof p==="undefined"?null:p);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){}}
 var app=document.getElementById("app");
 var selYear=new Date().getFullYear();
@@ -106,19 +113,20 @@ function home(){
   Object.keys(CATS).forEach(function(k){
     h+='<button class="card opt" data-cat="'+k+'"><div class="n">'+CATS[k].label+'</div><div class="c">'+db[k].filter(inYear).length+' tercatat &middot; Saldo '+rp.format(agg(db[k].filter(inYear)).s)+'</div></button>';
   });
-  app.innerHTML=h+'</div><div style="margin-top:20px"><button id="bkp">Cadangan Data</button></div>';
+  app.innerHTML=h+'</div><div style="margin-top:20px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="adc">+ Tambah Daftar Penghutang</button><button id="bkp">Cadangan Data</button></div>';
   document.getElementById("bkp").onclick=backupBox;
+  document.getElementById("adc").onclick=function(){ask("Nama daftar baru","Contoh: Toko, Puskesmas, Perorangan",function(v){v=clean(v);if(!v){home();return;}var key="c"+Date.now();db.cats.push({key:key,label:v});CATS[key]={label:v,one:v.toLowerCase()};db[key]=[];save();list(key);});};
   document.getElementById("ys").onchange=function(){selYear=+this.value;home();};
   document.getElementById("ya").onclick=function(){addYear("Tahun berapa yang ingin ditambahkan?");};
   app.querySelectorAll(".opt").forEach(function(b){b.onclick=function(){list(b.dataset.cat);};});
 }
 
 function list(cat){
-  var c=CATS[cat],h='<button class="back" id="bk">&larr; Kembali</button><div class="bar"><h2>'+c.label+' '+selYear+'</h2><button class="pri" id="add">+ Tambahkan</button></div>';
+  var c=CATS[cat],h='<button class="back" id="bk">&larr; Kembali</button><div class="bar"><h2>'+c.label+' '+selYear+'</h2><span style="display:flex;gap:8px;flex-wrap:wrap">'+(BASE[cat]?'':'<button id="rc">Ubah nama daftar</button><button class="del" id="dc">Hapus daftar</button>')+'<button class="pri" id="add">+ Tambahkan</button></span></div>';
   h+=sumCard("Total "+c.label+" "+selYear,agg(db[cat].filter(inYear)));
   if(!db[cat].some(inYear))h+='<div class="card empty">Belum ada '+c.one+' di tahun '+selYear+'. Tekan Tambahkan untuk memulai.</div>';
   else{h+='<div class="list">';db[cat].forEach(function(e,i){if(e.year!==selYear)return;
-    h+='<div class="item"><div class="nm" data-i="'+i+'">'+esc(e.name)+'</div><div class="tot">Sisa '+rp.format(sisa(e))+'</div><button class="del" data-d="'+i+'">Hapus</button></div>';
+    h+='<div class="item"><div class="nm" data-i="'+i+'">'+esc(e.name)+'</div><div class="tot">Sisa '+rp.format(sisa(e))+'</div><button data-r="'+i+'">Ubah</button><button class="del" data-d="'+i+'">Hapus</button></div>';
   });h+='</div>';}
   app.innerHTML=h;
   document.getElementById("bk").onclick=home;
@@ -128,6 +136,11 @@ function list(cat){
     });
   };
   app.querySelectorAll(".nm").forEach(function(n){n.onclick=function(){ledger(cat,+n.dataset.i);};});
+  app.querySelectorAll("[data-r]").forEach(function(b){b.onclick=function(){var i=+b.dataset.r;ask("Ubah nama "+c.one,"Nama "+c.one,function(v){db[cat][i].name=v;save();list(cat);},db[cat][i].name);};});
+  if(!BASE[cat]){
+    document.getElementById("rc").onclick=function(){ask("Ubah nama daftar","Nama daftar",function(v){v=clean(v);if(!v){list(cat);return;}var cc=db.cats.filter(function(x){return x.key===cat;})[0];cc.label=v;CATS[cat]={label:v,one:v.toLowerCase()};save();list(cat);},c.label);};
+    document.getElementById("dc").onclick=function(){confirmBox("Hapus daftar "+c.label+" beserta seluruh isinya (semua tahun)?",function(){db.cats=db.cats.filter(function(x){return x.key!==cat;});delete db[cat];delete CATS[cat];save();home();});};
+  }
   app.querySelectorAll("[data-d]").forEach(function(b){b.onclick=function(){
     var i=+b.dataset.d;
     confirmBox("Hapus "+db[cat][i].name+" beserta buku hutangnya?",function(){db[cat].splice(i,1);save();list(cat);});
@@ -136,8 +149,8 @@ function list(cat){
 
 function restore(txt){
   try{var p=JSON.parse(txt),n={sekolah:[],desa:[],kecamatan:[],extra:[]};for(var k in n){if(Array.isArray(p[k]))n[k]=p[k];}
-  Object.keys(CATS).forEach(function(c){n[c].forEach(function(e){if(!e.year)e.year=selYear;if(!Array.isArray(e.rows))e.rows=[];});});
-  db=n;save();home();}catch(x){}
+  Object.keys(CATS).forEach(function(c){if(!BASE[c])delete CATS[c];});
+  db=n;regCats(p);Object.keys(CATS).forEach(function(c){db[c].forEach(function(e){if(!e.year)e.year=selYear;if(!Array.isArray(e.rows))e.rows=[];});});save();home();}catch(x){}
 }
 function backupBox(){
   var m=document.createElement("div");m.className="modal";
@@ -159,10 +172,10 @@ function backupBox(){
     confirmBox("Ganti semua data saat ini dengan data cadangan?",function(){restore(v);},"Ya, pulihkan");
   };
 }
-function ask(title,ph,cb){
+function ask(title,ph,cb,init){
   var m=document.createElement("div");m.className="modal";
   m.innerHTML='<div class="box"><b>'+esc(title)+'</b><input id="mi" placeholder="'+esc(ph)+'" autocomplete="off"><div class="btns"><button id="mc">Batal</button><button class="pri" id="ms">Simpan</button></div></div>';
-  document.body.appendChild(m);var inp=m.querySelector("#mi");inp.focus();
+  document.body.appendChild(m);var inp=m.querySelector("#mi");inp.focus();if(init){inp.value=init;inp.select();}
   function ok(){var v=inp.value.trim();if(!v){inp.focus();return;}m.remove();cb(v);}
   m.querySelector("#ms").onclick=ok;m.querySelector("#mc").onclick=function(){m.remove();};
   inp.onkeydown=function(e){if(e.key==="Enter")ok();};
@@ -179,12 +192,13 @@ function ledger(cat,idx){
   if(!e.rows.length||!blank(e.rows[e.rows.length-1]))e.rows.push(newRow());
   if(!e.kas)e.kas=[];
   if(!e.kas.length||!kblank(e.kas[e.kas.length-1]))e.kas.push(newKas());
-  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+'</div></div></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div>'+
+  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+'</div></div><button id="rn">Ubah nama</button></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div>'+
   '<div class="wrap"><table><thead><tr><th>No</th><th>Tanggal Pengambilan</th><th>Jumlah</th><th>Nama Barang</th><th>Nama Pengambil</th><th>Harga Satuan (Rp)</th><th>Subtotal</th><th></th></tr></thead><tbody id="tb"></tbody>'+
   '<tfoot><tr><td colspan="2">JUMLAH</td><td id="fq"></td><td colspan="3" style="text-align:right">Total Hutang</td><td id="ft" style="text-align:right"></td><td></td></tr></tfoot></table></div>'+
   '<h2 style="margin:24px 0 4px">Saldo Masuk dan Keluar</h2><p class="sub" style="margin:0 0 10px">Masuk (pembayaran) memotong hutang. Keluar (uang keluar) menambah hutang.</p><div class="wrap"><table style="min-width:600px"><thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Nominal (Rp)</th><th></th></tr></thead><tbody id="kb"></tbody><tfoot><tr><td colspan="4">Total Saldo Masuk</td><td id="km" style="text-align:right"></td><td></td></tr><tr><td colspan="4">Total Saldo Keluar</td><td id="kk" style="text-align:right"></td><td></td></tr></tfoot></table></div><div class="card sum" id="sm"></div>';
   document.getElementById("bk").onclick=function(){list(cat);};
   var pb=document.createElement("button");pb.className="pri";pb.textContent="Cetak / Simpan PDF";pb.onclick=function(){window.print();};document.querySelector(".bar").appendChild(pb);
+  document.getElementById("rn").onclick=function(){ask("Ubah nama "+c.one,"Nama "+c.one,function(v){e.name=v;save();ledger(cat,idx);},e.name);};
   var tb=document.getElementById("tb");
   function sums(){
     var t=total(e);document.getElementById("fq").textContent=t.q;document.getElementById("ft").textContent=rp.format(t.t);summary();
