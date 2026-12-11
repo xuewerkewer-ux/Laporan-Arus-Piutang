@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Laporan Hutang</title>
-<meta name="claude:search" content="Aplikasi pencatat buku hutang untuk Sekolah, Desa, dan Kecamatan. Pengguna menambah nama, mencatat barang yang diambil, saldo masuk dan keluar, lalu melihat total sisa hutang per tahun, mencetaknya, atau mengirim ringkasannya lewat WhatsApp. Tampilan bersih dengan mode terang dan gelap. Disebut juga buku kas atau pencatat piutang.">
+<meta name="claude:search" content="Aplikasi pencatat buku hutang untuk Sekolah, Desa, dan Kecamatan. Pengguna menambah nama, mencatat barang yang diambil, saldo masuk dan keluar, lalu melihat total sisa hutang per tahun, mencetaknya, atau mengirim ringkasannya lewat WhatsApp. Barang yang diambil orang yang sama pada tanggal yang sama dikelompokkan otomatis. Tampilan bersih dengan mode terang dan gelap. Disebut juga buku kas atau pencatat piutang.">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#f5f6f8;--card:#fff;--text:#1d2433;--muted:#667085;--line:#dfe3ea;--accent:#1f6feb;--accent-t:#fff;--danger:#d92d20;--soft:#eaf1fe}
@@ -88,6 +88,13 @@ button.pri{box-shadow:0 1px 3px rgba(31,111,235,.35)}
 th{text-transform:uppercase;letter-spacing:.04em;font-size:.72rem;color:var(--muted)}
 tbody tr:nth-child(even){background:var(--bg)}
 @media print{.hint,.guide{display:none!important}}
+tbody tr.gk{background:var(--soft)!important}
+tr.gk td:first-child{border-left:4px solid var(--accent)}
+tr.gc input[data-f="tgl"],tr.gc input[data-f="nama"]{opacity:.45}
+tr.gc input[data-f="tgl"]:focus,tr.gc input[data-f="nama"]:focus{opacity:1}
+.gt{font-size:.78rem;font-weight:700;color:var(--accent);margin:2px 0 0 auto;max-width:180px;white-space:normal;text-align:right}
+button.addi{font-size:.8rem;padding:6px 10px;color:var(--accent);margin-right:4px}
+@media print{tbody tr.gk{background:none!important}tr.gc input{opacity:1!important}}
 .pr-only{display:none}
 @media print{
 :root:root:root{color-scheme:light;--bg:#fff;--card:#fff;--text:#000;--muted:#333;--line:#888;--soft:#eee;padding:0}
@@ -262,7 +269,7 @@ function ledger(cat,idx){
   if(!e.rows.length||!blank(e.rows[e.rows.length-1]))e.rows.push(newRow());
   if(!e.kas)e.kas=[];
   if(!e.kas.length||!kblank(e.kas[e.kas.length-1]))e.kas.push(newKas());
-  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+' <span class="badge" id="sb"></span></div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button id="st"></button><button id="wa">Kirim WhatsApp</button><button id="rn">Ubah nama</button></span></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div><p class="hint">Isi baris paling bawah, baris baru muncul sendiri. Semua tersimpan otomatis.</p>'+
+  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+' <span class="badge" id="sb"></span></div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button id="st"></button><button id="wa">Kirim WhatsApp</button><button id="rn">Ubah nama</button></span></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div><p class="hint">Isi baris paling bawah, baris baru muncul sendiri. Orang yang sama mengambil beberapa barang? Tekan + Barang di barisnya. Semua tersimpan otomatis.</p>'+
   '<div class="wrap"><table><thead><tr><th>No</th><th>Tanggal Pengambilan</th><th>Jumlah</th><th>Nama Barang</th><th>Nama Pengambil</th><th>Harga Satuan (Rp)</th><th>Subtotal</th><th></th></tr></thead><tbody id="tb"></tbody>'+
   '<tfoot><tr><td colspan="2">JUMLAH</td><td id="fq"></td><td colspan="3" style="text-align:right">Total Hutang</td><td id="ft" style="text-align:right"></td><td></td></tr></tfoot></table></div>'+
   '<h2 style="margin:24px 0 4px">Saldo Masuk dan Keluar</h2><p class="sub" style="margin:0 0 10px">Masuk (pembayaran) memotong hutang. Keluar (uang keluar) menambah hutang.</p><div class="wrap"><table style="min-width:600px"><thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Nominal (Rp)</th><th></th></tr></thead><tbody id="kb"></tbody><tfoot><tr><td colspan="4">Total Saldo Masuk</td><td id="km" style="text-align:right"></td><td></td></tr><tr><td colspan="4">Total Saldo Keluar</td><td id="kk" style="text-align:right"></td><td></td></tr></tfoot></table></div><div class="card sum" id="sm"></div>';
@@ -275,12 +282,28 @@ function ledger(cat,idx){
   var tb=document.getElementById("tb");
   function sums(){
     var t=total(e);document.getElementById("fq").textContent=t.q;document.getElementById("ft").textContent=rp.format(t.t);summary();
-    e.rows.forEach(function(r,i){var s=tb.children[i];if(s)s.querySelector(".sub").textContent=(+r.qty&&+r.harga)?rp.format(r.qty*r.harga):"";});
+    e.rows.forEach(function(r,i){var s=tb.children[i];if(s)s.querySelector(".sub").textContent=(+r.qty&&+r.harga)?rp.format(r.qty*r.harga):"";});grp();
+  }
+  function grp(){
+    var R=e.rows,i=0;
+    while(i<R.length){
+      var k=(R[i].nama||"").trim().toLowerCase(),j=i,sm=0;
+      if(k&&R[i].tgl){while(j+1<R.length&&R[j+1].tgl===R[i].tgl&&(R[j+1].nama||"").trim().toLowerCase()===k)j++;}
+      for(var x=i;x<=j;x++){
+        var tr=tb.children[x];if(!tr)continue;
+        var g=j>i;
+        tr.classList.toggle("gk",g);tr.classList.toggle("gc",g&&x>i);
+        tr.querySelector(".addi").style.display=k?"":"none";
+        sm+=(+R[x].qty||0)*(+R[x].harga||0);
+        
+      }
+      i=j+1;
+    }
   }
   function numbers(){var n=tb.children.length;Array.prototype.forEach.call(tb.children,function(tr,i){tr.querySelector(".no").textContent=i+1;tr.classList.toggle("nb",i===n-1&&blank(e.rows[i]));});}
-  function addRow(r){
+  function addRow(r,after){
     var tr=document.createElement("tr");
-    tr.innerHTML='<td class="no"></td><td><input type="date" data-f="tgl"></td><td><input type="number" min="0" inputmode="decimal" data-f="qty" placeholder="0"></td><td><input data-f="item" placeholder="Nama barang"></td><td><input data-f="nama" placeholder="Nama pengambil"></td><td><input type="text" inputmode="numeric" data-f="harga" placeholder="0"></td><td class="sub"></td><td class="x"><button class="del" title="Hapus baris">&times;</button></td>';
+    tr.innerHTML='<td class="no"></td><td><input type="date" data-f="tgl"></td><td><input type="number" min="0" inputmode="decimal" data-f="qty" placeholder="0"></td><td><input data-f="item" placeholder="Nama barang"></td><td><input data-f="nama" placeholder="Nama pengambil"></td><td><input type="text" inputmode="numeric" data-f="harga" placeholder="0"></td><td class="sub"></td><td class="x"><button class="addi" title="Tambah barang lain untuk orang dan tanggal yang sama">+ Barang</button><button class="del" title="Hapus baris">&times;</button></td>';
     tr.querySelectorAll("input").forEach(function(inp){
       inp.value=money(inp)?fmtInit(r[inp.dataset.f]):r[inp.dataset.f];
       inp.oninput=function(){
@@ -293,7 +316,8 @@ function ledger(cat,idx){
       if(blank(r)&&r===e.rows[e.rows.length-1])return;
       var i=e.rows.indexOf(r);e.rows.splice(i,1);tr.remove();numbers();save();sums();
     };
-    tb.appendChild(tr);
+    if(after)tb.insertBefore(tr,after.nextSibling);else tb.appendChild(tr);
+    tr.querySelector(".addi").onclick=function(){var n=newRow();n.tgl=r.tgl;n.nama=r.nama;e.rows.splice(e.rows.indexOf(r)+1,0,n);addRow(n,tr);numbers();save();sums();var f=tr.nextSibling&&tr.nextSibling.querySelector('[data-f="qty"]');if(f)f.focus();};
   }
   var kb=document.getElementById("kb");
   function summary(){
@@ -321,7 +345,7 @@ function ledger(cat,idx){
     };
     kb.appendChild(tr);
   }
-  e.rows.forEach(addRow);e.kas.forEach(addKas);numbers();knumbers();sums();save();
+  e.rows.forEach(function(r){addRow(r);});e.kas.forEach(addKas);numbers();knumbers();sums();save();
 }
 home();
 </script>
