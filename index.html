@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Laporan Hutang</title>
-<meta name="claude:search" content="Aplikasi pencatat buku hutang untuk Sekolah, Desa, dan Kecamatan. Pengguna menambah nama, mencatat barang yang diambil, saldo masuk dan keluar, lalu melihat total sisa hutang per tahun, mencetaknya, atau mengirim ringkasannya lewat WhatsApp. Barang yang diambil orang yang sama pada tanggal yang sama dikelompokkan otomatis. Tampilan bersih dengan mode terang dan gelap. Disebut juga buku kas atau pencatat piutang.">
+<meta name="claude:search" content="Aplikasi pencatat buku hutang untuk Sekolah, Desa, dan Kecamatan. Pengguna menambah nama, mencatat barang yang diambil, saldo masuk dan keluar, lalu melihat total sisa hutang per tahun, mencetaknya atau mengunduhnya sebagai CSV, mengirim ringkasan lewat WhatsApp, dan mencadangkan data lewat file. Barang yang diambil orang yang sama pada tanggal yang sama dikelompokkan otomatis. Tampilan bersih dengan mode terang dan gelap. Disebut juga buku kas atau pencatat piutang.">
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
 --bg:#f5f6f8;--card:#fff;--text:#1d2433;--muted:#667085;--line:#dfe3ea;--accent:#1f6feb;--accent-t:#fff;--danger:#d92d20;--soft:#eaf1fe}
@@ -95,6 +95,7 @@ tr.gc input[data-f="tgl"]:focus,tr.gc input[data-f="nama"]:focus{opacity:1}
 .gt{font-size:.78rem;font-weight:700;color:var(--accent);margin:2px 0 0 auto;max-width:180px;white-space:normal;text-align:right}
 button.addi{font-size:.8rem;padding:6px 10px;color:var(--accent);margin-right:4px}
 @media print{tbody tr.gk{background:none!important}tr.gc input{opacity:1!important}}
+@media print{.noprint,#gq{display:none!important}}
 .pr-only{display:none}
 @media print{
 :root:root:root{color-scheme:light;--bg:#fff;--card:#fff;--text:#000;--muted:#333;--line:#888;--soft:#eee;padding:0}
@@ -182,8 +183,8 @@ function home(){
   Object.keys(CATS).forEach(function(k){
     h+='<button class="card opt" data-cat="'+k+'"><div class="n">'+CATS[k].label+'</div><div class="c">'+db[k].filter(inYear).length+' tercatat &middot; '+hsTxt(agg(db[k].filter(inYear)))+'</div></button>';
   });
-  app.innerHTML=h+'</div><div style="margin-top:20px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="adc">+ Tambah Daftar Penghutang</button><button id="bkp">Cadangan Data</button></div></div>';
-  document.getElementById("bkp").onclick=backupBox;
+  app.innerHTML=h+'</div><div class="noprint" style="margin-top:20px;display:flex;gap:8px;flex-wrap:wrap"><button class="pri" id="adc">+ Tambah Daftar Penghutang</button><button id="bkp">Cadangan Data</button><button id="hpr">Cetak Rekap</button></div></div>';
+  document.getElementById("bkp").onclick=backupBox;document.getElementById("hpr").onclick=function(){window.print();};
   document.getElementById("gq").oninput=function(){gsearch(this.value);};
   document.getElementById("adc").onclick=function(){ask("Nama daftar baru","Contoh: Toko, Puskesmas, Perorangan",function(v){v=clean(v);if(!v){home();return;}var key="c"+Date.now();db.cats.push({key:key,label:v});CATS[key]={label:v,one:v.toLowerCase()};db[key]=[];save();list(key);});};
   document.getElementById("ys").onchange=function(){selYear=+this.value;home();};
@@ -224,6 +225,16 @@ function list(cat){
   };});
 }
 
+function dlFile(n,t,y){var b=new Blob([t],{type:y}),a=document.createElement("a");a.href=URL.createObjectURL(b);a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(a.href);},2000);}
+function cv(v){v=String(v==null?"":v);return /[";\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}
+function dlCsv(e,c){
+  var L=[["Buku hutang "+c.one,e.name,"Tahun "+e.year],[],["Tanggal","Jumlah","Nama Barang","Nama Pengambil","Harga Satuan","Subtotal"]];
+  e.rows.forEach(function(r){if(!r.item&&!r.nama&&!r.qty&&!r.harga)return;L.push([r.tgl,r.qty,r.item,r.nama,r.harga,(+r.qty||0)*(+r.harga||0)]);});
+  L.push([],["Saldo Masuk dan Keluar"],["Tanggal","Jenis","Keterangan","Nominal"]);
+  (e.kas||[]).forEach(function(r){if(!r.ket&&!r.nominal)return;L.push([r.tgl,r.jenis==="keluar"?"Keluar":"Masuk",r.ket,r.nominal]);});
+  L.push([],["Total Barang",total(e).t],["Saldo Masuk",kasSum(e).m],["Saldo Keluar",kasSum(e).k],[sisaTxt(sisa(e))]);
+  dlFile(("Hutang-"+e.name+"-"+e.year+".csv").replace(/[^\w.-]+/g,"-"),"\ufeff"+L.map(function(a){return a.map(cv).join(";");}).join("\r\n"),"text/csv;charset=utf-8");
+}
 function restore(txt){
   try{var p=JSON.parse(txt),n={sekolah:[],desa:[],kecamatan:[],extra:[]};for(var k in n){if(Array.isArray(p[k]))n[k]=p[k];}
   Object.keys(CATS).forEach(function(c){if(!BASE[c])delete CATS[c];});
@@ -231,11 +242,14 @@ function restore(txt){
 }
 function backupBox(){
   var m=document.createElement("div");m.className="modal";
-  m.innerHTML='<div class="box"><b>Cadangan Data</b><p class="sub" style="margin:8px 0 0;font-size:.9rem">Salin teks di bawah dan simpan di tempat aman (catatan, WhatsApp, email). Untuk memulihkan, tempel teks cadangan ke kotak ini lalu tekan Pulihkan.</p><textarea id="bt" rows="8" spellcheck="false"></textarea><div class="btns"><button id="bc">Tutup</button><button id="bs">Salin</button><button class="pri" id="br">Pulihkan</button></div></div>';
+  m.innerHTML='<div class="box"><b>Cadangan Data</b><p class="sub" style="margin:8px 0 0;font-size:.9rem">Simpan cadangan sebagai file (disarankan), atau salin teks di bawah ke tempat aman. Untuk memulihkan, pilih file cadangan atau tempel teksnya ke kotak ini lalu tekan Pulihkan.</p><textarea id="bt" rows="8" spellcheck="false"></textarea><div class="btns" style="flex-wrap:wrap"><button id="bc">Tutup</button><button id="bf">Unduh File</button><button id="bo">Pilih File</button><input type="file" id="bi" accept=".json,application/json,text/plain" hidden><button id="bs">Salin</button><button class="pri" id="br">Pulihkan</button></div></div>';
   document.body.appendChild(m);
   var ta=m.querySelector("#bt"),bs=m.querySelector("#bs");
   ta.value=JSON.stringify(db);
   m.querySelector("#bc").onclick=function(){m.remove();};
+  m.querySelector("#bf").onclick=function(){dlFile("cadangan-laporan-hutang-"+new Date().toISOString().slice(0,10)+".json",ta.value,"application/json");};
+  var bi=m.querySelector("#bi");m.querySelector("#bo").onclick=function(){bi.click();};
+  bi.onchange=function(){var f=bi.files&&bi.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){var v=String(rd.result).trim();try{var p=JSON.parse(v);if(!p||typeof p!=="object")throw 0;}catch(x){bs.textContent="File tidak valid";return;}m.remove();confirmBox("Ganti semua data saat ini dengan data dari file cadangan?",function(){restore(v);},"Ya, pulihkan");};rd.readAsText(f);};
   bs.onclick=function(){
     ta.select();
     var done=function(){bs.textContent="Tersalin";};
@@ -269,7 +283,7 @@ function ledger(cat,idx){
   if(!e.rows.length||!blank(e.rows[e.rows.length-1]))e.rows.push(newRow());
   if(!e.kas)e.kas=[];
   if(!e.kas.length||!kblank(e.kas[e.kas.length-1]))e.kas.push(newKas());
-  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+' <span class="badge" id="sb"></span></div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button id="st"></button><button id="wa">Kirim WhatsApp</button><button id="rn">Ubah nama</button></span></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div><p class="hint">Isi baris paling bawah, baris baru muncul sendiri. Orang yang sama mengambil beberapa barang? Tekan + Barang di barisnya. Semua tersimpan otomatis.</p>'+
+  app.innerHTML='<button class="back" id="bk">&larr; '+c.label+'</button><div class="bar"><div><h2>'+esc(e.name)+'</h2><div class="sub" style="margin:0">Buku hutang '+c.one+' &middot; Tahun '+e.year+' <span class="badge" id="sb"></span></div></div><span style="display:flex;gap:8px;flex-wrap:wrap"><button id="st"></button><button id="pr">Cetak / PDF</button><button id="dl">Unduh CSV</button><button id="wa">Kirim WhatsApp</button><button id="rn">Ubah nama</button></span></div><div class="pr-only">Dicetak pada '+new Date().toLocaleDateString("id-ID",{day:"numeric",month:"long",year:"numeric"})+'</div><p class="hint">Isi baris paling bawah, baris baru muncul sendiri. Orang yang sama mengambil beberapa barang? Tekan + Barang di barisnya. Semua tersimpan otomatis.</p>'+
   '<div class="wrap"><table><thead><tr><th>No</th><th>Tanggal Pengambilan</th><th>Jumlah</th><th>Nama Barang</th><th>Nama Pengambil</th><th>Harga Satuan (Rp)</th><th>Subtotal</th><th></th></tr></thead><tbody id="tb"></tbody>'+
   '<tfoot><tr><td colspan="2">JUMLAH</td><td id="fq"></td><td colspan="3" style="text-align:right">Total Hutang</td><td id="ft" style="text-align:right"></td><td></td></tr></tfoot></table></div>'+
   '<h2 style="margin:24px 0 4px">Saldo Masuk dan Keluar</h2><p class="sub" style="margin:0 0 10px">Masuk (pembayaran) memotong hutang. Keluar (uang keluar) menambah hutang.</p><div class="wrap"><table style="min-width:600px"><thead><tr><th>No</th><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Nominal (Rp)</th><th></th></tr></thead><tbody id="kb"></tbody><tfoot><tr><td colspan="4">Total Saldo Masuk</td><td id="km" style="text-align:right"></td><td></td></tr><tr><td colspan="4">Total Saldo Keluar</td><td id="kk" style="text-align:right"></td><td></td></tr></tfoot></table></div><div class="card sum" id="sm"></div>';
@@ -278,7 +292,7 @@ function ledger(cat,idx){
   function setStatus(){var l=!!e.lunas,sb=document.getElementById("sb");sb.textContent=l?"Lunas":"Belum Lunas";sb.className="badge "+(l?"ok":"no");document.getElementById("st").textContent=l?"Tandai Belum Lunas":"Tandai Lunas";}
   document.getElementById("st").onclick=function(){e.lunas=!e.lunas;save();setStatus();};
   setStatus();
-  document.getElementById("wa").onclick=function(){var k=kasSum(e),t=total(e).t;var msg="Laporan hutang "+e.name+" ("+c.label+" "+e.year+")\nTotal barang: "+rp.format(t)+"\nSaldo masuk: "+rp.format(k.m)+"\nSaldo keluar: "+rp.format(k.k)+"\n"+sisaTxt(sisa(e));window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");};
+  document.getElementById("pr").onclick=function(){window.print();};document.getElementById("dl").onclick=function(){dlCsv(e,c);};document.getElementById("wa").onclick=function(){var k=kasSum(e),t=total(e).t;var msg="Laporan hutang "+e.name+" ("+c.label+" "+e.year+")\nTotal barang: "+rp.format(t)+"\nSaldo masuk: "+rp.format(k.m)+"\nSaldo keluar: "+rp.format(k.k)+"\n"+sisaTxt(sisa(e));window.open("https://wa.me/?text="+encodeURIComponent(msg),"_blank");};
   var tb=document.getElementById("tb");
   function sums(){
     var t=total(e);document.getElementById("fq").textContent=t.q;document.getElementById("ft").textContent=rp.format(t.t);summary();
